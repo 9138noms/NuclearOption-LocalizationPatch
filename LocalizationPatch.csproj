@@ -23,6 +23,11 @@
            Text="BepInEx 5 not found at '$(BepInExCore)'. Install BepInEx 5 into the game folder and run the game once." />
   </Target>
 
+  <!-- The dropdown addon is its own project; keep its sources out of this assembly. -->
+  <ItemGroup>
+    <Compile Remove="LocalizationPatchDropdown\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <Reference Include="BepInEx">
       <HintPath>$(BepInExCore)\BepInEx.dll</HintPath>

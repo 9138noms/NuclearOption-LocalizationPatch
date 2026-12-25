@@ -5,8 +5,8 @@ under this account:
 
 | Assembly | Source | Role |
 |---|---|---|
-| `LocalizationPatch.dll` | [`Plugin.cs`](Plugin.cs) | the translation plugin itself |
-| `LocalizationPatchDropdown.dll` | [`LocalizationPatchDropdown/`](LocalizationPatchDropdown) | optional addon; translates dropdown options, which the text-setter hook does not see |
+| `LocalizationPatch.dll` | this folder | the translation plugin itself |
+| `LocalizationPatchDropdown.dll` | [`LocalizationPatchDropdown/`](LocalizationPatchDropdown) | addon for v3.x only. v4 translates dropdowns itself, and the addon disables itself when it finds v4 |
 
 The plugin itself contains **no translations**. It loads a `<lang>.json` file that sits
 next to it and substitutes text at runtime, so one binary serves all languages. Each
@@ -58,27 +58,45 @@ compare the decompiled IL rather than file hashes.
 
 ## How it works
 
-Two paths put translated text on screen:
+The game's text components are never modified. Translation happens as text is turned into a
+mesh, so English is never drawn and there is nothing to flicker. Game code that reads a label
+back still sees the English it wrote.
 
-1. **Setter hooks** — Harmony patches on `TMP_Text.text`, `Text.text` and
-   `TextMeshProUGUI.OnEnable`. The `OnEnable` hook is what stops prefab-authored text
-   from flashing English when a panel opens.
-2. **Periodic sweep** — every `ScanInterval` seconds (default 0.3) the plugin walks
-   `Resources.FindObjectsOfTypeAll<TMP_Text>()` and translates anything the hooks did
-   not catch. Instance IDs of already-translated components are cached so the sweep
-   stays cheap.
+| File | Role |
+|---|---|
+| `Translator.cs` | string lookup; no Unity dependency |
+| `DisplayHooks.cs` | Harmony hooks on TextMeshPro and legacy UI text |
+| `TextFit.cs` | shrinks a translation that would not fit where the English did |
+| `UiScope.cs` | finds the entries that apply to one UI element only |
+| `Josa.cs` | picks the Korean particle after an inserted value |
+| `FallbackFont.cs` | builds a font for scripts the game's fonts lack |
+| `Plugin.cs` | startup, hotkeys, F10 panel |
 
-Lookup is an exact, whole-string match after `Trim()`. A small set of patterns handles
-text that carries a runtime value — `Word (N)`, `Word [N]`, `NN. Name`, `LABEL: value`
-and a few others — so a label only needs one entry regardless of the number beside it.
+Lookup is an exact, whole-string match after trimming. If that fails, these are tried:
 
-Non-Latin scripts need a font the game does not ship. The plugin registers the font
-file found next to it (alphabetically first `.ttf`/`.otf`), builds a TMP font asset from
-it, pre-populates the glyphs used by the translation file, and adds it to TMP's global
-fallback list.
+- entries with placeholders: `"Requires Rank {0}": "..."` matches any value in that position
+- `{0#}` instead of `{0}` matches numbers only
+- common shapes: `Word (N)`, `Word [N]`, `NN. Name`, `LABEL: value`, `LABEL 123`
+- the text inside surrounding rich-text tags
+- each line separately
 
-Strings the plugin could not match are collected and written to `untranslated.txt` in
-the plugin folder, which is how new translation work gets found after a game update.
+When one English word needs different translations in different places, prefix the key with
+`@`, the name of the UI object (or of any object above it) and `|`:
+
+```json
+"IR": "적외선",
+"@IRToggleText|IR": "플레어"
+```
+
+In Korean templates write particles as `(으)로`, `이(가)`, `을(를)`, `은(는)` or `과(와)` right after the
+placeholder; the right form is chosen when the text is shown.
+
+Text in input fields is left alone.
+
+Non-Latin scripts need a font the game does not ship. The plugin uses the alphabetically
+first `.ttf`/`.otf` next to it.
+
+Strings with no match are written to `untranslated.txt` in the plugin folder.
 
 ## Configuration
 
@@ -87,13 +105,12 @@ the plugin folder, which is how new translation work gets found after a game upd
 | Key | Default | Meaning |
 |---|---|---|
 | `Language` | `auto` | Language code. `auto` picks the single `<lang>.json` in the folder. |
-| `ScanInterval` | `0.3` | Seconds between full text sweeps. Raise it if the sweep costs too much CPU. |
 
 ## Hotkeys
 
 | Key | Action |
 |---|---|
-| `F10` | Toggle the debug overlay |
+| `F10` | Toggle the status panel (translation on/off, reload, export) |
 | `Ctrl+F10` | Reload the translation JSON without restarting |
 | `Ctrl+F11` | Dump game strings for translation work |
 
